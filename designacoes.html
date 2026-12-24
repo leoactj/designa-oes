@@ -800,23 +800,36 @@ function getPairedUsed(meeting, rowDate){
 }
 // cargos que, no modo "emparelhar", tentam usar a MESMA pessoa nas duas reuniões da semana
 const pairableRoleKeys = ['indicadorInterno','indicadorExterno','microfone'];
+// funções da reunião de quarta-feira (meio de semana) que são preenchidas manualmente e não entram no sorteio
+const manualRolesMDS = ['oracaoInicial', 'presidenteMDS', 'oracaoFinal'];
+function isManualMDS(meeting, roleKey){
+  return meeting === 'meiodesemana' && manualRolesMDS.includes(roleKey);
+}
 // calcula, a partir do que JÁ está preenchido (nas duas reuniões, todas as semanas geradas),
 // quantas vezes cada irmão já foi escalado e a data mais recente em que trabalhou.
 // isso é o que garante justiça de verdade — não zera a cada clique em "Designar".
 function computeHistorico(){
   const usageCount = {};
   const lastUsedDate = {};
+  const roleUsageCount = {};
+  const roleLastUsedDate = {};
   ['fimdesemana','meiodesemana'].forEach(m=>{
     (state.rows[m]||[]).forEach(row=>{
       Object.entries(row.assign||{}).forEach(([roleKey, ids])=>{
         (ids||[]).forEach(id=>{
           usageCount[id] = (usageCount[id]||0) + 1;
           if(!lastUsedDate[id] || row.date > lastUsedDate[id]) lastUsedDate[id] = row.date;
+          if(!roleUsageCount[roleKey]) roleUsageCount[roleKey] = {};
+          if(!roleLastUsedDate[roleKey]) roleLastUsedDate[roleKey] = {};
+          roleUsageCount[roleKey][id] = (roleUsageCount[roleKey][id]||0) + 1;
+          if(!roleLastUsedDate[roleKey][id] || row.date > roleLastUsedDate[roleKey][id]){
+            roleLastUsedDate[roleKey][id] = row.date;
+          }
         });
       });
     });
   });
-  return { usageCount, lastUsedDate };
+  return { usageCount, lastUsedDate, roleUsageCount, roleLastUsedDate };
 }
 
 function sortear(meeting, historico, alvo){
@@ -826,6 +839,15 @@ function sortear(meeting, historico, alvo){
   if(roleKeys.length===0){ alert('Ative pelo menos uma função para sortear.'); return; }
   const usageCount = historico.usageCount;
   const lastUsedDate = historico.lastUsedDate;
+  const roleUsageCount = historico.roleUsageCount || {};
+  const roleLastUsedDate = historico.roleLastUsedDate || {};
+  const presFDSCount = roleUsageCount.presidenteFDS || {};
+  const presFDSLastDate = roleLastUsedDate.presidenteFDS || {};
+  // ordem de rodízio embaralhada uma vez por sorteio para desempatar com justiça
+  const presFDSOrder = {};
+  shuffle(state.brothers.filter(b => b.papeis.presidenteFDS)).forEach((b, idx)=>{
+    presFDSOrder[b.id] = idx;
+  });
   // quem foi escalado na ocorrência anterior desta MESMA reunião (ex: sábado passado), pra não repetir seguido.
   // Oração não entra aqui, porque pode repetir sem problema.
   let previousOccurrenceUsed = new Set();
@@ -857,6 +879,7 @@ function sortear(meeting, historico, alvo){
 
     roleKeys.forEach(roleKey=>{
       const cfg = getRoleCfg(meeting, roleKey);
+      if(!alvo && isManualMDS(meeting, roleKey)) return; // na quarta, não sorteia automaticamente (feito manual)
       if(alvo){
         if(!alvoNaLinha) return;
         if(!(roleKey===alvo.roleKey || (cfg.derived && cfg.deriveFrom===alvo.roleKey))) return;
@@ -919,29 +942,62 @@ function sortear(meeting, historico, alvo){
         }
       }
 
-      // ordena por: quem foi menos usado no total (contando as duas reuniões, todas as semanas já geradas),
-      // depois quem está há mais tempo sem ser chamado (embaralha primeiro pra desempatar aleatoriamente)
-      pool = shuffle(pool).sort((a,b)=>{
-        const diffCount = (usageCount[a.id]||0) - (usageCount[b.id]||0);
-        if(diffCount !== 0) return diffCount;
-        const lastA = lastUsedDate[a.id] || '';
-        const lastB = lastUsedDate[b.id] || '';
-        if(lastA < lastB) return -1;
-        if(lastA > lastB) return 1;
-        return 0;
-      });
+      if(roleKey === 'presidenteFDS'){
+        // Folga de 1 semana para Presidente do Sábado: tenta evitar quem presidiu há menos de 12 dias
+        const rowTime = new Date(row.date + 'T12:00:00Z').getTime();
+        const poolComFolga = pool.filter(b=>{
+          const last = presFDSLastDate[b.id];
+          if(!last) return true;
+          const dias = (rowTime - new Date(last + 'T12:00:00Z').getTime()) / 86400000;
+          return dias >= 12;
+        });
+        if(poolComFolga.length > 0) pool = poolComFolga;
 
-      // modo "emparelhar": dá prioridade a quem já está escalado nesse MESMO cargo na reunião
-      // pareada da semana (mantendo a ordem de justiça entre os "preferidos" entre si)
+        // Rodízio: dá oportunidade a todos (quem presidiu menos vezes vem primeiro),
+        // depois quem está há mais tempo sem presidir, e por fim a ordem embaralhada do ciclo
+        pool = pool.slice().sort((a,b)=>{
+          const diffRole = (presFDSCount[a.id]||0) - (presFDSCount[b.id]||0);
+          if(diffRole !== 0) return diffRole;
+          const lastA = presFDSLastDate[a.id] || '';
+          const lastB = presFDSLastDate[b.id] || '';
+          if(lastA !== lastB) return lastA < lastB ? -1 : 1;
+          const diffTotal = (usageCount[a.id]||0) - (usageCount[b.id]||0);
+          if(diffTotal !== 0) return diffTotal;
+          return (presFDSOrder[a.id] ?? 999) - (presFDSOrder[b.id] ?? 999);
+        });
+      } else {
+        // ordena por: quem foi menos usado no total (contando as duas reuniões, todas as semanas já geradas),
+        // depois quem está há mais tempo sem ser chamado (embaralha primeiro pra desempatar aleatoriamente)
+        pool = shuffle(pool).sort((a,b)=>{
+          const diffCount = (usageCount[a.id]||0) - (usageCount[b.id]||0);
+          if(diffCount !== 0) return diffCount;
+          const lastA = lastUsedDate[a.id] || '';
+          const lastB = lastUsedDate[b.id] || '';
+          if(lastA < lastB) return -1;
+          if(lastA > lastB) return 1;
+          return 0;
+        });
+      }
+
+      // modo "emparelhar": se a reunião pareada da semana já tiver Indicador ou Microfone
+      // preenchido, reaproveita EXATAMENTE os mesmos irmãos na outra reunião da semana
       if(isPairableRole){
         const pairedRow = getPairedRow(meeting, row.date);
         const idsNaPareada = (pairedRow && pairedRow.assign && pairedRow.assign[roleKey]) || [];
         if(idsNaPareada.length){
-          pool = pool.slice().sort((a,b)=>{
-            const prefA = idsNaPareada.includes(a.id) ? 0 : 1;
-            const prefB = idsNaPareada.includes(b.id) ? 0 : 1;
-            return prefA - prefB;
-          });
+          const espelhados = idsNaPareada
+            .filter(id => !already.includes(id))
+            .slice(0, faltam);
+          if(espelhados.length){
+            row.assign[roleKey] = already.concat(espelhados);
+            espelhados.forEach(id=>{
+              usageCount[id] = (usageCount[id]||0) + 1;
+              if(!lastUsedDate[id] || row.date > lastUsedDate[id]) lastUsedDate[id] = row.date;
+              if(!isOracao) usedToday.add(id);
+              if(soundIds.has(id)) soundUsedToday.add(id);
+            });
+            return;
+          }
         }
       }
 
@@ -962,6 +1018,12 @@ function sortear(meeting, historico, alvo){
       novosPicks.forEach(p=>{
         usageCount[p.id] = (usageCount[p.id]||0) + 1;
         lastUsedDate[p.id] = row.date;
+        if(roleKey === 'presidenteFDS'){
+          presFDSCount[p.id] = (presFDSCount[p.id]||0) + 1;
+          if(!presFDSLastDate[p.id] || row.date > presFDSLastDate[p.id]){
+            presFDSLastDate[p.id] = row.date;
+          }
+        }
       });
       row.assign[roleKey] = already.concat(novosPicks.map(p=>p.id));
     });
@@ -983,7 +1045,15 @@ function sortearReuniao(meeting){
 function resortearReuniao(meeting){
   const nome = meeting==='fimdesemana' ? 'Fim de Semana (Sábado)' : 'Meio de Semana (Quarta)';
   if(!confirm('Isso apaga as designações do '+nome+' e sorteia de novo. A outra reunião não muda. Continuar?')) return;
-  (state.rows[meeting]||[]).forEach(row=> row.assign = {});
+  (state.rows[meeting]||[]).forEach(row=>{
+    if(meeting==='meiodesemana'){
+      const mantidas = {};
+      manualRolesMDS.forEach(k=>{ if(row.assign && row.assign[k]) mantidas[k] = row.assign[k]; });
+      row.assign = mantidas;
+    } else {
+      row.assign = {};
+    }
+  });
   const historico = computeHistorico();
   sortear(meeting, historico);
   agendarSyncDesignacoes();
@@ -1131,7 +1201,8 @@ function renderTable(meeting){
           }
           html += `</td>`;
         } else {
-          const short = picks.length < cfg.count;
+          const manualMDS = isManualMDS(meeting, c.key);
+          const short = !manualMDS && picks.length < cfg.count;
           html += `<td class="${short?'warn-cell':''}">`;
           for(let s=0; s<cfg.count; s++){
             const currentId = picks[s] || '';
@@ -1143,7 +1214,8 @@ function renderTable(meeting){
               `</select>`;
           }
           if(short) html += `<div class="warn-tag">faltam irmãos aptos</div>`;
-          html += `<button class="cell-dice" title="Sortear só esta célula" onclick="sortearCelula('${meeting}',${rIdx},'${c.key}')">🎲</button>`;
+          if(manualMDS) html += `<div class="derived-tag">manual</div>`;
+          else html += `<button class="cell-dice" title="Sortear só esta célula" onclick="sortearCelula('${meeting}',${rIdx},'${c.key}')">🎲</button>`;
           html += `</td>`;
         }
       }
@@ -1222,6 +1294,15 @@ function editarSlot(meeting, rowIdx, roleKey, slotIdx, value){
   if(!row.assign[roleKey]) row.assign[roleKey] = [];
   if(value===''){ row.assign[roleKey][slotIdx] = null; } else { row.assign[roleKey][slotIdx] = parseInt(value); }
   row.assign[roleKey] = row.assign[roleKey].filter(v=>v!==null && v!==undefined);
+  if(pairableRoleKeys.includes(roleKey)){
+    const pairedRow = getPairedRow(meeting, row.date);
+    if(pairedRow){
+      if(!pairedRow.assign) pairedRow.assign = {};
+      pairedRow.assign[roleKey] = row.assign[roleKey].slice();
+      const other = meeting==='fimdesemana' ? 'meiodesemana' : 'fimdesemana';
+      renderTable(other);
+    }
+  }
   renderTable(meeting);
   agendarSyncDesignacoes();
 }
