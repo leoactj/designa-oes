@@ -117,15 +117,15 @@
   .panel{display:none;} .panel.active{display:block;}
 
   /* tabela estática (texto puro) usada na impressão e no PDF, pra não cortar nomes e permitir quebra de linha */
-  :root{ --pdf-font-size: 11px; }
+  :root{ --pdf-font-size: 13px; }
   .print-static{display:none;}
   .static-table{width:100%;border-collapse:collapse;font-size:var(--pdf-font-size);table-layout:fixed;}
-  .static-table th{padding:calc(var(--pdf-font-size)*.55) calc(var(--pdf-font-size)*.35);font-weight:600;font-size:calc(var(--pdf-font-size)*.82);color:var(--navy-deep);text-align:center;border:1px solid var(--line);vertical-align:bottom;line-height:1.15;}
+  .static-table th{padding:calc(var(--pdf-font-size)*.58) calc(var(--pdf-font-size)*.38);font-weight:700;font-size:calc(var(--pdf-font-size)*.86);color:var(--navy-deep);text-align:center;border:1px solid var(--line);vertical-align:bottom;line-height:1.15;}
   .static-table th .icon{display:block;font-size:calc(var(--pdf-font-size)*1.15);margin-bottom:2px;}
   .static-table th.hdr-blue{background:var(--blue-band);}
   .static-table th.hdr-green{background:var(--green-band);}
   .static-table th.hdr-cream{background:#fff;}
-  .static-table td{padding:calc(var(--pdf-font-size)*.5) calc(var(--pdf-font-size)*.35);border:1px solid var(--line);vertical-align:middle;text-align:center;white-space:normal;word-wrap:break-word;line-height:1.25;}
+  .static-table td{padding:calc(var(--pdf-font-size)*.52) calc(var(--pdf-font-size)*.38);border:1px solid var(--line);vertical-align:middle;text-align:center;white-space:normal;word-wrap:break-word;line-height:1.25;font-weight:600;color:var(--ink);}
   .static-table td strong{font-family:'Fraunces',serif;color:var(--navy-deep);}
   .static-indicador-row{font-size:.88em;margin-bottom:2px;}
   .static-indicador-row:last-child{margin-bottom:0;}
@@ -1324,10 +1324,10 @@ async function ajustarParaUmaFolha(){
   const targetHpx = (297 - 16) * pxPerMm; // altura útil (margem 8mm em cima e embaixo)
 
   // começa com uma fonte bem grande de propósito, pra sempre precisar diminuir até preencher a página certinho
-  let fontSize = 26;
+  let fontSize = 16;
   document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
   await esperarFrame();
-  while(wrap.scrollHeight > targetHpx && fontSize > 5.5){
+  while(wrap.scrollHeight > targetHpx && fontSize > 9.5){
     fontSize -= 0.5;
     document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
     await esperarFrame();
@@ -1345,7 +1345,7 @@ function imprimirJuntos(){
 }
 window.addEventListener('afterprint', ()=>{
   document.body.classList.remove('printing');
-  document.documentElement.style.setProperty('--pdf-font-size', '11px');
+  document.documentElement.style.setProperty('--pdf-font-size', '13px');
 });
 
 async function baixarPDFJuntos(){
@@ -1376,7 +1376,7 @@ async function baixarPDFJuntos(){
   }finally{
     setForcingPrint(false);
     document.body.classList.remove('printing');
-    document.documentElement.style.setProperty('--pdf-font-size', '11px');
+    document.documentElement.style.setProperty('--pdf-font-size', '13px');
     activateTab(originalTab);
   }
 }
