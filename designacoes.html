@@ -801,7 +801,7 @@ function getPairedUsed(meeting, rowDate){
 // cargos que, no modo "emparelhar", tentam usar a MESMA pessoa nas duas reuniões da semana
 const pairableRoleKeys = ['indicadorInterno','indicadorExterno','microfone'];
 // funções da reunião de quarta-feira (meio de semana) que são preenchidas manualmente e não entram no sorteio
-const manualRolesMDS = ['oracaoInicial', 'presidenteMDS', 'oracaoFinal'];
+const manualRolesMDS = ['oracaoInicial', 'presidenteMDS', 'leitor', 'oracaoFinal'];
 function isManualMDS(meeting, roleKey){
   return meeting === 'meiodesemana' && manualRolesMDS.includes(roleKey);
 }
