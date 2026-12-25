@@ -505,8 +505,13 @@ function setManualActive(key, val){ state.manualConfig.fimdesemana[key].active =
 
 /* ===================== DATAS ===================== */
 function gerarDatasParaDia(meeting, startVal, weeks, weekday){
-  let d = new Date(startVal+'T12:00:00');
-  while(d.getDay() !== weekday){ d.setDate(d.getDate()+1); }
+  // Alinha sempre pela segunda-feira da semana escolhida para Quarta e Sábado nunca ficarem despareados
+  let seg = new Date(startVal+'T12:00:00');
+  const dow = (seg.getDay() + 6) % 7; // segunda = 0, domingo = 6
+  seg.setDate(seg.getDate() - dow);
+  const offset = (weekday + 6) % 7; // deslocamento a partir da segunda-feira
+  const d = new Date(seg);
+  d.setDate(seg.getDate() + offset);
   const rows = [];
   for(let i=0;i<weeks;i++){
     const dt = new Date(d); dt.setDate(d.getDate()+i*7);
@@ -523,6 +528,14 @@ function gerarDatasPeriodo(){
   const wdFds = parseInt(document.getElementById('fds-weekday').value);
   gerarDatasParaDia('meiodesemana', startVal, weeks, wdMds);
   gerarDatasParaDia('fimdesemana', startVal, weeks, wdFds);
+  agendarSyncDesignacoes();
+}
+function removerLinha(meeting, rowIdx){
+  const row = (state.rows[meeting]||[])[rowIdx];
+  if(!row) return;
+  if(!confirm('Remover a data '+formatDate(row.date)+' desta tabela?')) return;
+  state.rows[meeting].splice(rowIdx, 1);
+  renderTable(meeting);
   agendarSyncDesignacoes();
 }
 function limparTudo(){
@@ -840,7 +853,24 @@ function isCarlosAugusto(brother){
 function sortear(meeting, historico, alvo){
   const rows = state.rows[meeting];
   if(!rows || rows.length===0){ alert('Gere as datas primeiro.'); return; }
-  const roleKeys = flattenRoleKeys(meeting);
+  let roleKeys = flattenRoleKeys(meeting);
+  if(meeting === 'fimdesemana'){
+    // Prioridade no Sábado: primeiro Presidente, depois Leitor, depois Indicadores e Microfones
+    const ordemPrioridade = ['presidenteFDS', 'leitor', 'indicadorInterno', 'indicadorExterno', 'microfone', 'oracaoFinal'];
+    roleKeys = roleKeys.slice().sort((a,b)=>{
+      const ia = ordemPrioridade.indexOf(a);
+      const ib = ordemPrioridade.indexOf(b);
+      return (ia===-1 ? 99 : ia) - (ib===-1 ? 99 : ib);
+    });
+  } else if(meeting === 'meiodesemana'){
+    // Prioridade na Quarta: os manuais (Presidente, Leitor, Oração Inicial/Final) vêm primeiro, depois Indicadores, Microfone e Palco
+    const ordemPrioridadeMDS = ['presidenteMDS', 'leitor', 'oracaoInicial', 'oracaoFinal', 'indicadorInterno', 'indicadorExterno', 'microfone', 'palco'];
+    roleKeys = roleKeys.slice().sort((a,b)=>{
+      const ia = ordemPrioridadeMDS.indexOf(a);
+      const ib = ordemPrioridadeMDS.indexOf(b);
+      return (ia===-1 ? 99 : ia) - (ib===-1 ? 99 : ib);
+    });
+  }
   if(roleKeys.length===0){ alert('Ative pelo menos uma função para sortear.'); return; }
   const usageCount = historico.usageCount;
   const lastUsedDate = historico.lastUsedDate;
@@ -1028,6 +1058,18 @@ function sortear(meeting, historico, alvo){
         if(soundIds.size > 1 && soundUsedToday.size >= soundMaxPerDay){
           disponiveis = disponiveis.filter(b => !soundIds.has(b.id));
         }
+        if(disponiveis.length===0){
+          // Último recurso: se a regra do som/bloqueio zerou a lista, libera quem ainda não foi escolhido neste cargo
+          disponiveis = pool.filter(b => !novosPicks.some(p=>p.id===b.id));
+        }
+        if(disponiveis.length===0){
+          // Se ainda assim faltar, busca qualquer irmão apto (exceto Carlos Augusto no Leitor de Sábado) que ainda não esteja nesta célula
+          disponiveis = state.brothers.filter(b => {
+            if(isLeitorFDS && isCarlosAugusto(b)) return false;
+            const apto = isLeitorFDS ? true : !!b.papeis[qualKey(roleKey)];
+            return apto && already.indexOf(b.id)===-1 && !novosPicks.some(p=>p.id===b.id);
+          }).sort((a,b)=>(usageCount[a.id]||0)-(usageCount[b.id]||0));
+        }
         if(disponiveis.length===0) break;
         const chosen = disponiveis[0];
         novosPicks.push(chosen);
@@ -1183,7 +1225,7 @@ function renderTable(meeting){
   html += '</tr></thead><tbody>';
 
   rows.forEach((row, rIdx)=>{
-    html += `<tr class="${rowClass}"><td><strong>${formatDate(row.date)}</strong></td>`;
+    html += `<tr class="${rowClass}"><td><strong>${formatDate(row.date)}</strong><button class="cell-dice" style="left:2px;right:auto;color:var(--warn);" title="Remover esta semana" onclick="removerLinha('${meeting}',${rIdx})">×</button></td>`;
     cols.forEach(c=>{
       if(c.type==='manual'){
         const val = row.manual[c.key] || '';
