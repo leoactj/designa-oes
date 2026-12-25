@@ -832,6 +832,11 @@ function computeHistorico(){
   return { usageCount, lastUsedDate, roleUsageCount, roleLastUsedDate };
 }
 
+function isCarlosAugusto(brother){
+  if(!brother || !brother.nome) return false;
+  const n = brother.nome.toString().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  return n === 'carlosaugusto';
+}
 function sortear(meeting, historico, alvo){
   const rows = state.rows[meeting];
   if(!rows || rows.length===0){ alert('Gere as datas primeiro.'); return; }
@@ -847,6 +852,12 @@ function sortear(meeting, historico, alvo){
   const presFDSOrder = {};
   shuffle(state.brothers.filter(b => b.papeis.presidenteFDS)).forEach((b, idx)=>{
     presFDSOrder[b.id] = idx;
+  });
+  const leitorFDSCount = roleUsageCount.leitor || {};
+  const leitorFDSLastDate = roleLastUsedDate.leitor || {};
+  const leitorFDSOrder = {};
+  shuffle(state.brothers.filter(b => !isCarlosAugusto(b))).forEach((b, idx)=>{
+    leitorFDSOrder[b.id] = idx;
   });
   // quem foi escalado na ocorrência anterior desta MESMA reunião (ex: sábado passado), pra não repetir seguido.
   // Oração não entra aqui, porque pode repetir sem problema.
@@ -899,7 +910,12 @@ function sortear(meeting, historico, alvo){
       const isOracao = qualKey(roleKey) === 'oracao';
       // quem faz Oração pode ter qualquer outra função no mesmo dia (e vice-versa) — só as demais funções
       // continuam sem poder se repetir entre si no mesmo dia
-      const base = b => b.papeis[qualKey(roleKey)] && (isOracao || !usedToday.has(b.id)) && already.indexOf(b.id)===-1;
+      const isLeitorFDS = meeting === 'fimdesemana' && roleKey === 'leitor';
+      const base = b => {
+        if(isLeitorFDS && isCarlosAugusto(b)) return false;
+        const apto = isLeitorFDS ? true : !!b.papeis[qualKey(roleKey)];
+        return apto && (isOracao || !usedToday.has(b.id)) && already.indexOf(b.id)===-1;
+      };
 
       const isPairableRole = pairableRoleKeys.includes(roleKey);
 
@@ -942,28 +958,31 @@ function sortear(meeting, historico, alvo){
         }
       }
 
-      if(roleKey === 'presidenteFDS'){
-        // Folga de 1 semana para Presidente do Sábado: tenta evitar quem presidiu há menos de 12 dias
+      if(roleKey === 'presidenteFDS' || isLeitorFDS){
+        const roleCountMap = isLeitorFDS ? leitorFDSCount : presFDSCount;
+        const roleLastMap = isLeitorFDS ? leitorFDSLastDate : presFDSLastDate;
+        const roleOrderMap = isLeitorFDS ? leitorFDSOrder : presFDSOrder;
+        // Folga de 1 semana: tenta evitar quem atuou no cargo há menos de 12 dias
         const rowTime = new Date(row.date + 'T12:00:00Z').getTime();
         const poolComFolga = pool.filter(b=>{
-          const last = presFDSLastDate[b.id];
+          const last = roleLastMap[b.id];
           if(!last) return true;
           const dias = (rowTime - new Date(last + 'T12:00:00Z').getTime()) / 86400000;
           return dias >= 12;
         });
         if(poolComFolga.length > 0) pool = poolComFolga;
 
-        // Rodízio: dá oportunidade a todos (quem presidiu menos vezes vem primeiro),
-        // depois quem está há mais tempo sem presidir, e por fim a ordem embaralhada do ciclo
+        // Rodízio: dá oportunidade a todos (quem atuou menos vezes vem primeiro),
+        // depois quem está há mais tempo sem atuar no cargo, e por fim a ordem embaralhada do ciclo
         pool = pool.slice().sort((a,b)=>{
-          const diffRole = (presFDSCount[a.id]||0) - (presFDSCount[b.id]||0);
+          const diffRole = (roleCountMap[a.id]||0) - (roleCountMap[b.id]||0);
           if(diffRole !== 0) return diffRole;
-          const lastA = presFDSLastDate[a.id] || '';
-          const lastB = presFDSLastDate[b.id] || '';
+          const lastA = roleLastMap[a.id] || '';
+          const lastB = roleLastMap[b.id] || '';
           if(lastA !== lastB) return lastA < lastB ? -1 : 1;
           const diffTotal = (usageCount[a.id]||0) - (usageCount[b.id]||0);
           if(diffTotal !== 0) return diffTotal;
-          return (presFDSOrder[a.id] ?? 999) - (presFDSOrder[b.id] ?? 999);
+          return (roleOrderMap[a.id] ?? 999) - (roleOrderMap[b.id] ?? 999);
         });
       } else {
         // ordena por: quem foi menos usado no total (contando as duas reuniões, todas as semanas já geradas),
@@ -1022,6 +1041,12 @@ function sortear(meeting, historico, alvo){
           presFDSCount[p.id] = (presFDSCount[p.id]||0) + 1;
           if(!presFDSLastDate[p.id] || row.date > presFDSLastDate[p.id]){
             presFDSLastDate[p.id] = row.date;
+          }
+        }
+        if(meeting === 'fimdesemana' && roleKey === 'leitor'){
+          leitorFDSCount[p.id] = (leitorFDSCount[p.id]||0) + 1;
+          if(!leitorFDSLastDate[p.id] || row.date > leitorFDSLastDate[p.id]){
+            leitorFDSLastDate[p.id] = row.date;
           }
         }
       });
@@ -1207,7 +1232,7 @@ function renderTable(meeting){
           for(let s=0; s<cfg.count; s++){
             const currentId = picks[s] || '';
             const currentName = state.brothers.find(b=>b.id===parseInt(currentId))?.nome || '';
-            const eligible = state.brothers.filter(b => b.papeis[qualKey(c.key)]);
+            const eligible = (meeting==='fimdesemana' && c.key==='leitor') ? state.brothers.filter(b => !isCarlosAugusto(b)) : state.brothers.filter(b => b.papeis[qualKey(c.key)]);
             html += `<select class="role-select" title="${currentName}" onchange="editarSlot('${meeting}',${rIdx},'${c.key}',${s},this.value); this.title=this.options[this.selectedIndex].text;">
               <option value="">— vazio —</option>` +
               eligible.map(b=>`<option value="${b.id}" ${parseInt(currentId)===b.id?'selected':''}>${b.nome}</option>`).join('') +
