@@ -886,7 +886,7 @@ function sortear(meeting, historico, alvo){
   const leitorFDSCount = roleUsageCount.leitor || {};
   const leitorFDSLastDate = roleLastUsedDate.leitor || {};
   const leitorFDSOrder = {};
-  shuffle(state.brothers.filter(b => !isCarlosAugusto(b))).forEach((b, idx)=>{
+  shuffle(state.brothers.filter(b => !!b.papeis.leitor)).forEach((b, idx)=>{
     leitorFDSOrder[b.id] = idx;
   });
   // quem foi escalado na ocorrência anterior desta MESMA reunião (ex: sábado passado), pra não repetir seguido.
@@ -942,8 +942,7 @@ function sortear(meeting, historico, alvo){
       // continuam sem poder se repetir entre si no mesmo dia
       const isLeitorFDS = meeting === 'fimdesemana' && roleKey === 'leitor';
       const base = b => {
-        if(isLeitorFDS && isCarlosAugusto(b)) return false;
-        const apto = isLeitorFDS ? true : !!b.papeis[qualKey(roleKey)];
+        const apto = !!b.papeis[qualKey(roleKey)];
         return apto && (isOracao || !usedToday.has(b.id)) && already.indexOf(b.id)===-1;
       };
 
@@ -1063,10 +1062,9 @@ function sortear(meeting, historico, alvo){
           disponiveis = pool.filter(b => !novosPicks.some(p=>p.id===b.id));
         }
         if(disponiveis.length===0){
-          // Se ainda assim faltar, busca qualquer irmão apto (exceto Carlos Augusto no Leitor de Sábado) que ainda não esteja nesta célula
+          // Se ainda assim faltar, busca qualquer irmão apto para este cargo que ainda não esteja nesta célula
           disponiveis = state.brothers.filter(b => {
-            if(isLeitorFDS && isCarlosAugusto(b)) return false;
-            const apto = isLeitorFDS ? true : !!b.papeis[qualKey(roleKey)];
+            const apto = !!b.papeis[qualKey(roleKey)];
             return apto && already.indexOf(b.id)===-1 && !novosPicks.some(p=>p.id===b.id);
           }).sort((a,b)=>(usageCount[a.id]||0)-(usageCount[b.id]||0));
         }
@@ -1093,6 +1091,13 @@ function sortear(meeting, historico, alvo){
         }
       });
       row.assign[roleKey] = already.concat(novosPicks.map(p=>p.id));
+      if(pairableRoleKeys.includes(roleKey)){
+        const pairedRow = getPairedRow(meeting, row.date);
+        if(pairedRow){
+          if(!pairedRow.assign) pairedRow.assign = {};
+          pairedRow.assign[roleKey] = row.assign[roleKey].slice();
+        }
+      }
     });
 
     // atualiza quem "trabalhou" nesta ocorrência (pra bloquear a próxima), ignorando quem só fez Oração
@@ -1144,6 +1149,18 @@ function sortearCelula(meeting, rowIdx, roleKey){
   const historico = computeHistorico();
   sortear(meeting, historico, { date: row.date, roleKey, excluir: anteriores });
   const novos = row.assign[roleKey] || [];
+  if(pairableRoleKeys.includes(roleKey)){
+    const pairedRow = getPairedRow(meeting, row.date);
+    if(pairedRow){
+      if(!pairedRow.assign) pairedRow.assign = {};
+      pairedRow.assign[roleKey] = novos.slice();
+      const other = meeting==='fimdesemana' ? 'meiodesemana' : 'fimdesemana';
+      if(other==='meiodesemana' && roleKey==='microfone'){
+        pairedRow.assign.palco = novos.length ? [novos[0]] : [];
+      }
+      renderTable(other);
+    }
+  }
   if(!novos.length) alert('Não há irmão disponível para este cargo neste dia. Confira quem está marcado como apto ou escolha na lista.');
   else if(anteriores.length && novos.every(id=>anteriores.includes(id))) alert('Só esta pessoa está disponível para este cargo neste dia.');
   agendarSyncDesignacoes();
@@ -1274,7 +1291,7 @@ function renderTable(meeting){
           for(let s=0; s<cfg.count; s++){
             const currentId = picks[s] || '';
             const currentName = state.brothers.find(b=>b.id===parseInt(currentId))?.nome || '';
-            const eligible = (meeting==='fimdesemana' && c.key==='leitor') ? state.brothers.filter(b => !isCarlosAugusto(b)) : state.brothers.filter(b => b.papeis[qualKey(c.key)]);
+            const eligible = state.brothers.filter(b => b.papeis[qualKey(c.key)]);
             html += `<select class="role-select" title="${currentName}" onchange="editarSlot('${meeting}',${rIdx},'${c.key}',${s},this.value); this.title=this.options[this.selectedIndex].text;">
               <option value="">— vazio —</option>` +
               eligible.map(b=>`<option value="${b.id}" ${parseInt(currentId)===b.id?'selected':''}>${b.nome}</option>`).join('') +
@@ -1366,7 +1383,14 @@ function editarSlot(meeting, rowIdx, roleKey, slotIdx, value){
     if(pairedRow){
       if(!pairedRow.assign) pairedRow.assign = {};
       pairedRow.assign[roleKey] = row.assign[roleKey].slice();
+      // Se alterar Microfone no Sábado e a Quarta já tiver Palco derivado vazio ou fora da lista, atualiza o Palco
       const other = meeting==='fimdesemana' ? 'meiodesemana' : 'fimdesemana';
+      if(other==='meiodesemana' && roleKey==='microfone'){
+        const src = pairedRow.assign.microfone || [];
+        const atualPalco = (pairedRow.assign.palco||[])[0];
+        if(src.length===0) pairedRow.assign.palco = [];
+        else if(!atualPalco || !src.includes(atualPalco)) pairedRow.assign.palco = [src[0]];
+      }
       renderTable(other);
     }
   }
