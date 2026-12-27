@@ -117,15 +117,15 @@
   .panel{display:none;} .panel.active{display:block;}
 
   /* tabela estática (texto puro) usada na impressão e no PDF, pra não cortar nomes e permitir quebra de linha */
-  :root{ --pdf-font-size: 13px; }
+  :root{ --pdf-font-size: 14px; }
   .print-static{display:none;}
   .static-table{width:100%;border-collapse:collapse;font-size:var(--pdf-font-size);table-layout:fixed;}
-  .static-table th{padding:calc(var(--pdf-font-size)*.58) calc(var(--pdf-font-size)*.38);font-weight:700;font-size:calc(var(--pdf-font-size)*.86);color:var(--navy-deep);text-align:center;border:1px solid var(--line);vertical-align:bottom;line-height:1.15;}
+  .static-table th{padding:calc(var(--pdf-font-size)*.46) calc(var(--pdf-font-size)*.32);font-weight:700;font-size:calc(var(--pdf-font-size)*.88);color:var(--navy-deep);text-align:center;border:1px solid var(--line);vertical-align:bottom;line-height:1.12;}
   .static-table th .icon{display:block;font-size:calc(var(--pdf-font-size)*1.15);margin-bottom:2px;}
   .static-table th.hdr-blue{background:var(--blue-band);}
   .static-table th.hdr-green{background:var(--green-band);}
   .static-table th.hdr-cream{background:#fff;}
-  .static-table td{padding:calc(var(--pdf-font-size)*.52) calc(var(--pdf-font-size)*.38);border:1px solid var(--line);vertical-align:middle;text-align:center;white-space:normal;word-wrap:break-word;line-height:1.25;font-weight:600;color:var(--ink);}
+  .static-table td{padding:calc(var(--pdf-font-size)*.42) calc(var(--pdf-font-size)*.32);border:1px solid var(--line);vertical-align:middle;text-align:center;white-space:normal;word-wrap:break-word;line-height:1.18;font-weight:700;color:var(--ink);}
   .static-table td strong{font-family:'Fraunces',serif;color:var(--navy-deep);}
   .static-indicador-row{font-size:.88em;margin-bottom:2px;}
   .static-indicador-row:last-child{margin-bottom:0;}
@@ -138,24 +138,25 @@
   .forcing-print .divider, body.printing .divider{ font-size:calc(var(--pdf-font-size)*.9) !important; letter-spacing:8px !important; margin:1px 0 calc(var(--pdf-font-size)*.9) !important; }
   .forcing-print .section-band, body.printing .section-band{ font-size:calc(var(--pdf-font-size)*.95) !important; padding:calc(var(--pdf-font-size)*.4) 8px !important; margin:calc(var(--pdf-font-size)*1.3) 0 calc(var(--pdf-font-size)*.7) !important; }
   .forcing-print .corner, body.printing .corner{ font-size:1rem !important; }
-  .forcing-print .poster-inner, body.printing .poster-inner{ padding:14px 14px 16px !important; }
+  .forcing-print .poster-wrap, body.printing .poster-wrap{ padding:4px !important; border-width:1.5px !important; }
+  .forcing-print .poster-inner, body.printing .poster-inner{ padding:8px 9px 10px !important; }
 
   @media print{
-    @page{ size: A4 portrait; margin: 8mm; }
+    @page{ size: A4 portrait; margin: 5mm; }
     body{background:#fff;padding:0;}
     .toolbar-top, .config-card, .notice{display:none !important;}
     .panel{display:none !important;}
     #panel-reunioes{display:block !important;}
-    .poster-wrap{border-width:1.5px;max-width:100%;}
+    .poster-wrap{border-width:1.5px;max-width:100%;padding:4px;}
     #tabela-fimdesemana, #tabela-meiodesemana, .period-input{display:none !important;}
     .print-static, .period-display{display:block !important;}
     tr{page-break-inside:avoid;}
-    body.printing .poster-title{ font-size:calc(var(--pdf-font-size)*1.9) !important; margin:2px 0 0 !important; }
-    body.printing .period-display{ font-size:calc(var(--pdf-font-size)*1.05) !important; margin:0 0 3px !important; }
-    body.printing .divider{ font-size:calc(var(--pdf-font-size)*.9) !important; letter-spacing:8px !important; margin:1px 0 calc(var(--pdf-font-size)*.9) !important; }
-    body.printing .section-band{ font-size:calc(var(--pdf-font-size)*.95) !important; padding:calc(var(--pdf-font-size)*.4) 8px !important; margin:calc(var(--pdf-font-size)*1.3) 0 calc(var(--pdf-font-size)*.7) !important; }
-    body.printing .corner{ font-size:1rem !important; }
-    body.printing .poster-inner{ padding:14px 14px 16px !important; }
+    body.printing .poster-title{ font-size:calc(var(--pdf-font-size)*1.8) !important; margin:1px 0 0 !important; font-weight:700 !important; }
+    body.printing .period-display{ font-size:calc(var(--pdf-font-size)*1.05) !important; margin:0 0 2px !important; font-weight:700 !important; }
+    body.printing .divider{ font-size:calc(var(--pdf-font-size)*.85) !important; letter-spacing:8px !important; margin:1px 0 calc(var(--pdf-font-size)*.6) !important; }
+    body.printing .section-band{ font-size:calc(var(--pdf-font-size)*.92) !important; padding:calc(var(--pdf-font-size)*.32) 8px !important; margin:calc(var(--pdf-font-size)*.8) 0 calc(var(--pdf-font-size)*.45) !important; font-weight:700 !important; }
+    body.printing .corner{ font-size:.95rem !important; }
+    body.printing .poster-inner{ padding:8px 9px 10px !important; }
   }
 </style>
 </head>
@@ -830,8 +831,10 @@ function computeHistorico(){
     (state.rows[m]||[]).forEach(row=>{
       Object.entries(row.assign||{}).forEach(([roleKey, ids])=>{
         (ids||[]).forEach(id=>{
-          usageCount[id] = (usageCount[id]||0) + 1;
-          if(!lastUsedDate[id] || row.date > lastUsedDate[id]) lastUsedDate[id] = row.date;
+          if(qualKey(roleKey) !== 'oracao'){
+            usageCount[id] = (usageCount[id]||0) + 1;
+            if(!lastUsedDate[id] || row.date > lastUsedDate[id]) lastUsedDate[id] = row.date;
+          }
           if(!roleUsageCount[roleKey]) roleUsageCount[roleKey] = {};
           if(!roleLastUsedDate[roleKey]) roleLastUsedDate[roleKey] = {};
           roleUsageCount[roleKey][id] = (roleUsageCount[roleKey][id]||0) + 1;
@@ -1001,8 +1004,7 @@ function sortear(meeting, historico, alvo){
         });
         if(poolComFolga.length > 0) pool = poolComFolga;
 
-        // Rodízio: dá oportunidade a todos (quem atuou menos vezes vem primeiro),
-        // depois quem está há mais tempo sem atuar no cargo, e por fim a ordem embaralhada do ciclo
+        // Rodízio: garante que todos os aptos sejam usados antes de repetir
         pool = pool.slice().sort((a,b)=>{
           const diffRole = (roleCountMap[a.id]||0) - (roleCountMap[b.id]||0);
           if(diffRole !== 0) return diffRole;
@@ -1013,14 +1015,33 @@ function sortear(meeting, historico, alvo){
           if(diffTotal !== 0) return diffTotal;
           return (roleOrderMap[a.id] ?? 999) - (roleOrderMap[b.id] ?? 999);
         });
-      } else {
-        // ordena por: quem foi menos usado no total (contando as duas reuniões, todas as semanas já geradas),
-        // depois quem está há mais tempo sem ser chamado (embaralha primeiro pra desempatar aleatoriamente)
+      } else if(!isOracao) {
+        // Indicadores, Microfone e outros cargos operacionais:
+        // 1º: quem atuou menos vezes NESTE cargo específico (para todos os aptos entrarem)
+        // 2º: quem tem menos designações no total (sem contar oração)
+        // 3º: quem está há mais tempo sem atuar neste cargo
+        const rCount = roleUsageCount[roleKey] || {};
+        const rLast = roleLastUsedDate[roleKey] || {};
         pool = shuffle(pool).sort((a,b)=>{
-          const diffCount = (usageCount[a.id]||0) - (usageCount[b.id]||0);
-          if(diffCount !== 0) return diffCount;
-          const lastA = lastUsedDate[a.id] || '';
-          const lastB = lastUsedDate[b.id] || '';
+          const diffRole = (rCount[a.id]||0) - (rCount[b.id]||0);
+          if(diffRole !== 0) return diffRole;
+          const diffTotal = (usageCount[a.id]||0) - (usageCount[b.id]||0);
+          if(diffTotal !== 0) return diffTotal;
+          const lastA = rLast[a.id] || lastUsedDate[a.id] || '';
+          const lastB = rLast[b.id] || lastUsedDate[b.id] || '';
+          if(lastA < lastB) return -1;
+          if(lastA > lastB) return 1;
+          return 0;
+        });
+      } else {
+        // Oração Final no Sábado não impacta os demais cargos; só equilibra entre si
+        const rCount = roleUsageCount[roleKey] || {};
+        const rLast = roleLastUsedDate[roleKey] || {};
+        pool = shuffle(pool).sort((a,b)=>{
+          const diffRole = (rCount[a.id]||0) - (rCount[b.id]||0);
+          if(diffRole !== 0) return diffRole;
+          const lastA = rLast[a.id] || '';
+          const lastB = rLast[b.id] || '';
           if(lastA < lastB) return -1;
           if(lastA > lastB) return 1;
           return 0;
@@ -1075,8 +1096,16 @@ function sortear(meeting, historico, alvo){
         if(soundIds.has(chosen.id)) soundUsedToday.add(chosen.id);
       }
       novosPicks.forEach(p=>{
-        usageCount[p.id] = (usageCount[p.id]||0) + 1;
-        lastUsedDate[p.id] = row.date;
+        if(!isOracao){
+          usageCount[p.id] = (usageCount[p.id]||0) + 1;
+          lastUsedDate[p.id] = row.date;
+        }
+        if(!roleUsageCount[roleKey]) roleUsageCount[roleKey] = {};
+        if(!roleLastUsedDate[roleKey]) roleLastUsedDate[roleKey] = {};
+        roleUsageCount[roleKey][p.id] = (roleUsageCount[roleKey][p.id]||0) + 1;
+        if(!roleLastUsedDate[roleKey][p.id] || row.date > roleLastUsedDate[roleKey][p.id]){
+          roleLastUsedDate[roleKey][p.id] = row.date;
+        }
         if(roleKey === 'presidenteFDS'){
           presFDSCount[p.id] = (presFDSCount[p.id]||0) + 1;
           if(!presFDSLastDate[p.id] || row.date > presFDSLastDate[p.id]){
@@ -1412,13 +1441,12 @@ function esperarFrame(){ return new Promise(r=> requestAnimationFrame(()=> reque
 async function ajustarParaUmaFolha(){
   const wrap = document.querySelector('#panel-reunioes .poster-wrap');
   const pxPerMm = 96/25.4;
-  const targetHpx = (297 - 16) * pxPerMm; // altura útil (margem 8mm em cima e embaixo)
+  const targetHpx = (297 - 10) * pxPerMm; // altura útil (margem 5mm em cima e embaixo)
 
-  // começa com uma fonte bem grande de propósito, pra sempre precisar diminuir até preencher a página certinho
-  let fontSize = 16;
+  let fontSize = 17;
   document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
   await esperarFrame();
-  while(wrap.scrollHeight > targetHpx && fontSize > 9.5){
+  while(wrap.scrollHeight > targetHpx && fontSize > 8.5){
     fontSize -= 0.5;
     document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
     await esperarFrame();
@@ -1436,7 +1464,7 @@ function imprimirJuntos(){
 }
 window.addEventListener('afterprint', ()=>{
   document.body.classList.remove('printing');
-  document.documentElement.style.setProperty('--pdf-font-size', '13px');
+  document.documentElement.style.setProperty('--pdf-font-size', '14px');
 });
 
 async function baixarPDFJuntos(){
@@ -1457,17 +1485,24 @@ async function baixarPDFJuntos(){
       const dadosPdf = { fimdesemana: buildDesignacoesPayload('fimdesemana'), meiodesemana: buildDesignacoesPayload('meiodesemana') };
       pdf.setProperties({ title:'Designações de Privilégios', keywords:'DESIGNACOES:'+btoa(unescape(encodeURIComponent(JSON.stringify(dadosPdf)))) });
     }catch(e){}
-    const pageWmm = 210, pageHmm = 297, marginmm = 8;
+    const pageWmm = 210, pageHmm = 297, marginmm = 5;
     const usableWmm = pageWmm - marginmm*2, usableHmm = pageHmm - marginmm*2;
-    // preenche a folha inteira (o ajuste de fonte já deixou o conteúdo do tamanho certo pra isso)
-    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', marginmm, marginmm, usableWmm, usableHmm);
+    const ratio = canvas.height / canvas.width;
+    let drawW = usableWmm;
+    let drawH = drawW * ratio;
+    if(drawH > usableHmm){
+      drawH = usableHmm;
+      drawW = drawH / ratio;
+    }
+    const offsetX = marginmm + (usableWmm - drawW) / 2;
+    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, marginmm, drawW, drawH);
     pdf.save('designacoes_completo.pdf');
   }catch(err){
     alert('Não foi possível gerar o PDF. Tente usar "Imprimir" e escolher "Salvar como PDF" na janela de impressão.');
   }finally{
     setForcingPrint(false);
     document.body.classList.remove('printing');
-    document.documentElement.style.setProperty('--pdf-font-size', '13px');
+    document.documentElement.style.setProperty('--pdf-font-size', '14px');
     activateTab(originalTab);
   }
 }
