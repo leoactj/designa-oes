@@ -138,7 +138,7 @@
   .forcing-print .divider, body.printing .divider{ font-size:calc(var(--pdf-font-size)*.9) !important; letter-spacing:8px !important; margin:1px 0 calc(var(--pdf-font-size)*.9) !important; }
   .forcing-print .section-band, body.printing .section-band{ font-size:calc(var(--pdf-font-size)*.95) !important; padding:calc(var(--pdf-font-size)*.4) 8px !important; margin:calc(var(--pdf-font-size)*1.3) 0 calc(var(--pdf-font-size)*.7) !important; }
   .forcing-print .corner, body.printing .corner{ font-size:1rem !important; }
-  .forcing-print .poster-wrap, body.printing .poster-wrap{ padding:4px !important; border-width:1.5px !important; }
+  .forcing-print .poster-wrap, body.printing .poster-wrap{ padding:4px !important; border-width:1.5px !important; max-width:794px !important; width:100% !important; }
   .forcing-print .poster-inner, body.printing .poster-inner{ padding:8px 9px 10px !important; }
 
   @media print{
@@ -1437,19 +1437,32 @@ function editarManual(meeting, rowIdx, key, value){
 function setForcingPrint(on){ document.body.classList.toggle('forcing-print', on); }
 function esperarFrame(){ return new Promise(r=> requestAnimationFrame(()=> requestAnimationFrame(r))); }
 
-// mede a altura real renderizada e vai diminuindo a fonte até caber em 1 folha A4 retrato
+// ajusta o tamanho da fonte e a proporção do poster para preencher 1 folha A4 retrato (margem 5mm) sem estourar
 async function ajustarParaUmaFolha(){
   const wrap = document.querySelector('#panel-reunioes .poster-wrap');
-  const pxPerMm = 96/25.4;
-  const targetHpx = (297 - 10) * pxPerMm; // altura útil (margem 5mm em cima e embaixo)
+  const targetRatio = (297 - 10) / (210 - 10); // ~1.435 (A4 retrato com 5mm de margem)
 
-  let fontSize = 17;
+  let fontSize = 28;
   document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
   await esperarFrame();
-  while(wrap.scrollHeight > targetHpx && fontSize > 8.5){
+
+  const curRatio = () => wrap.scrollHeight / Math.max(1, wrap.clientWidth);
+  while(curRatio() > targetRatio && fontSize > 9){
     fontSize -= 0.5;
     document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
     await esperarFrame();
+  }
+  // se ainda sobrou bastante altura em relação à largura A4, aumenta até encostar no limite
+  while(curRatio() < targetRatio * 0.96 && fontSize < 34){
+    fontSize += 0.5;
+    document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
+    await esperarFrame();
+    if(curRatio() > targetRatio){
+      fontSize -= 0.5;
+      document.documentElement.style.setProperty('--pdf-font-size', fontSize+'px');
+      await esperarFrame();
+      break;
+    }
   }
   return fontSize;
 }
@@ -1476,9 +1489,16 @@ async function baixarPDFJuntos(){
   setForcingPrint(true);
   document.body.classList.add('printing');
   await ajustarParaUmaFolha();
+  const prevMaxW = wrap ? wrap.style.maxWidth : '';
+  const wrapRef = document.querySelector('#panel-reunioes .poster-wrap');
+  const prevMaxW = wrapRef ? wrapRef.style.maxWidth : '';
   try{
-    const wrap = document.querySelector('#panel-reunioes .poster-wrap');
-    const canvas = await html2canvas(wrap, {scale:2.8, backgroundColor:'#ffffff'});
+    const wrap = wrapRef;
+    // largura proporcional ao A4 retrato (200mm) para que a fonte fique grande e preencha a folha inteira
+    wrap.style.maxWidth = '794px';
+    await esperarFrame();
+    await ajustarParaUmaFolha();
+    const canvas = await html2canvas(wrap, {scale:2, backgroundColor:'#ffffff'});
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF('p','mm','a4');
     try{
@@ -1495,11 +1515,13 @@ async function baixarPDFJuntos(){
       drawW = drawH / ratio;
     }
     const offsetX = marginmm + (usableWmm - drawW) / 2;
-    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', offsetX, marginmm, drawW, drawH);
+    const offsetY = marginmm + Math.max(0, (usableHmm - drawH) / 2);
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.88), 'JPEG', offsetX, offsetY, drawW, drawH);
     pdf.save('designacoes_completo.pdf');
   }catch(err){
     alert('Não foi possível gerar o PDF. Tente usar "Imprimir" e escolher "Salvar como PDF" na janela de impressão.');
   }finally{
+    if(wrapRef) wrapRef.style.maxWidth = prevMaxW;
     setForcingPrint(false);
     document.body.classList.remove('printing');
     document.documentElement.style.setProperty('--pdf-font-size', '14px');
