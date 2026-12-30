@@ -1493,50 +1493,84 @@ async function baixarPDFJuntos(){
   const prevMaxW = wrapRef ? wrapRef.style.maxWidth : '';
   const prevOverflow = document.body.style.overflow;
 
-  // cria um container offscreen na proporção exata de A4 retrato (794 x 1123 px)
-  // assim o conteúdo ocupa 100% da largura e da altura da folha, sem sobrar metade em branco
+  // Palco offscreen na proporção exata de A4 retrato (794 x 1123 px)
   const stage = document.createElement('div');
-  stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;background:#ffffff;padding:18px;box-sizing:border-box;overflow:hidden;z-index:-1;';
+  stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;background:#ffffff;padding:14px;box-sizing:border-box;overflow:hidden;z-index:-1;';
   const clone = wrapRef.cloneNode(true);
-  clone.style.cssText = 'max-width:100% !important;width:100% !important;height:100% !important;margin:0 !important;box-sizing:border-box;display:flex;flex-direction:column;';
+  // IMPORTANTE: durante a medição, height:auto para ler a altura REAL do conteúdo!
+  clone.style.cssText = 'max-width:100% !important;width:100% !important;height:auto !important;margin:0 !important;box-sizing:border-box;display:block;';
   const inner = clone.querySelector('.poster-inner');
   if(inner){
-    inner.style.cssText = 'flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px 12px !important;box-sizing:border-box;';
+    inner.style.cssText = 'padding:12px 10px 14px !important;box-sizing:border-box;display:block;';
   }
   stage.appendChild(clone);
   document.body.appendChild(stage);
 
   try{
-    // ajusta a fonte do clone para preencher toda a altura da folha A4
-    let fs = 22;
-    const applyScale = (size) => {
+    const targetH = 1123 - 28; // 1095px úteis dentro do palco A4
+    const applyScale = (size, padV) => {
       clone.style.setProperty('--pdf-font-size', size+'px');
+      const title = clone.querySelector('.poster-title');
+      if(title){ title.style.fontSize = (size * 2.05)+'px'; title.style.margin = '2px 0 2px'; }
+      const per = clone.querySelector('.period-display');
+      if(per){ per.style.fontSize = (size * 1.15)+'px'; per.style.margin = '0 0 4px'; }
+      const div = clone.querySelector('.divider');
+      if(div){ div.style.fontSize = (size * 0.95)+'px'; div.style.margin = '2px 0 8px'; }
+      clone.querySelectorAll('.section-band').forEach((sb, i)=>{
+        sb.style.fontSize = (size * 1.0)+'px';
+        sb.style.padding = (padV * 0.65)+'px 8px';
+        sb.style.margin = (i===0 ? '6px' : (padV * 1.4)+'px') + ' 0 ' + (padV * 0.6)+'px';
+      });
       clone.querySelectorAll('.static-table').forEach(t=>{ t.style.fontSize = size+'px'; });
-      clone.querySelectorAll('.static-table th').forEach(th=>{ th.style.fontSize = (size*0.88)+'px'; });
+      clone.querySelectorAll('.static-table th').forEach(th=>{
+        th.style.fontSize = (size * 0.85)+'px';
+        th.style.padding = (padV * 0.55)+'px 3px';
+      });
       clone.querySelectorAll('.static-table td').forEach(td=>{
         td.style.fontSize = size+'px';
-        td.style.padding = (size*0.36)+'px '+(size*0.26)+'px';
+        td.style.padding = padV+'px 3px';
+        td.style.lineHeight = '1.22';
       });
     };
-    applyScale(fs);
-    await esperarFrame();
-    const availH = stage.clientHeight - 36;
-    while(clone.scrollHeight > availH && fs > 9){
-      fs -= 0.5;
-      applyScale(fs);
-      await esperarFrame();
+
+    // 1) Acha a MAIOR fonte que cabe em 1 folha A4 (busca binária precisa)
+    let lo = 9.0, hi = 18.0, bestFs = 11.0;
+    for(let iter=0; iter<16; iter++){
+      const mid = (lo + hi) / 2;
+      applyScale(mid, Math.max(5, mid * 0.55));
+      if(clone.scrollHeight <= targetH){
+        bestFs = mid;
+        lo = mid;
+      } else {
+        hi = mid;
+      }
     }
-    while(clone.scrollHeight < availH * 0.96 && fs < 30){
-      fs += 0.5;
-      applyScale(fs);
-      await esperarFrame();
-      if(clone.scrollHeight > availH){
-        fs -= 0.5;
-        applyScale(fs);
-        await esperarFrame();
+
+    // 2) Se ainda sobrar espaço vertical, estica o espaçamento interno (padding) das linhas
+    // até ocupar ~97% da altura inteira da folha A4 com texto grande e bem distribuído
+    let padV = Math.max(5, bestFs * 0.55);
+    applyScale(bestFs, padV);
+    while(clone.scrollHeight < targetH * 0.96 && padV < 38){
+      padV += 0.5;
+      applyScale(bestFs, padV);
+      if(clone.scrollHeight > targetH){
+        padV -= 0.5;
+        applyScale(bestFs, padV);
         break;
       }
     }
+
+    // 3) Trava a moldura externa em 100% da altura da folha A4
+    clone.style.height = targetH + 'px';
+    clone.style.display = 'flex';
+    clone.style.flexDirection = 'column';
+    if(inner){
+      inner.style.flex = '1';
+      inner.style.display = 'flex';
+      inner.style.flexDirection = 'column';
+      inner.style.justifyContent = 'space-between';
+    }
+    await esperarFrame();
 
     const canvas = await html2canvas(stage, {
       scale: 2,
@@ -1552,8 +1586,8 @@ async function baixarPDFJuntos(){
       const dadosPdf = { fimdesemana: buildDesignacoesPayload('fimdesemana'), meiodesemana: buildDesignacoesPayload('meiodesemana') };
       pdf.setProperties({ title:'Designações de Privilégios', keywords:'DESIGNACOES:'+btoa(unescape(encodeURIComponent(JSON.stringify(dadosPdf)))) });
     }catch(e){}
-    // preenche a folha A4 inteira (210mm x 297mm) com margem mínima de 4mm
-    pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 4, 4, 202, 289);
+    // Preenche a folha A4 inteira (210 x 297 mm) com margem mínima de 3mm
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 3, 3, 204, 291);
     pdf.save('designacoes_completo.pdf');
   }catch(err){
     alert('Não foi possível gerar o PDF. Tente usar "Imprimir" e escolher "Salvar como PDF" na janela de impressão.');
