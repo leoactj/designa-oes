@@ -1487,15 +1487,19 @@ async function baixarPDFJuntos(){
   const originalTab = document.querySelector('.tab-btn.active').dataset.tab;
   activateTab('reunioes');
 
+  // Garante que as tabelas estáticas estejam atualizadas
+  renderTable('fimdesemana');
+  renderTable('meiodesemana');
+
   try{
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
     const pageW = 210, pageH = 297;
-    const margin = 6; // 6mm de borda externa
-    const innerX = margin + 2;
-    const innerY = margin + 2;
-    const innerW = pageW - (margin + 2) * 2; // 194mm úteis
-    const innerH = pageH - (margin + 2) * 2; // 281mm úteis
+    const margin = 3.0; // borda externa mínima (~3mm) para aproveitar toda a folha
+    const innerX = margin + 1.2;
+    const innerY = margin + 1.2;
+    const innerW = pageW - (margin + 1.2) * 2;
+    const innerH = pageH - (margin + 1.2) * 2;
 
     // Metadados para reimportar o PDF depois no site
     try{
@@ -1503,63 +1507,96 @@ async function baixarPDFJuntos(){
       pdf.setProperties({ title:'Designações de Privilégios', keywords:'DESIGNACOES:'+btoa(unescape(encodeURIComponent(JSON.stringify(dadosPdf)))) });
     }catch(e){}
 
-    // Fundo creme suave e molduras azul + dourada ocupando 100% da folha A4
-    pdf.setFillColor(251, 249, 242); // #FBF9F2
+    // Fundo creme e molduras azul + dourada
+    pdf.setFillColor(251, 249, 242);
     pdf.rect(margin, margin, pageW - margin*2, pageH - margin*2, 'F');
-    pdf.setDrawColor(27, 42, 74); // #1B2A4A
-    pdf.setLineWidth(0.9);
+    pdf.setDrawColor(27, 42, 74);
+    pdf.setLineWidth(0.75);
     pdf.rect(margin, margin, pageW - margin*2, pageH - margin*2);
-    pdf.setDrawColor(201, 162, 39); // #C9A227
-    pdf.setLineWidth(0.4);
+    pdf.setDrawColor(201, 162, 39);
+    pdf.setLineWidth(0.3);
     pdf.rect(innerX, innerY, innerW, innerH);
 
-    // Cabeçalho principal
-    let curY = innerY + 11;
+    // Cabeçalho bem compacto para esticar as tabelas pela folha inteira
+    let curY = innerY + 6.5;
     pdf.setTextColor(15, 29, 56);
     pdf.setFont('times', 'bold');
-    pdf.setFontSize(22);
+    pdf.setFontSize(17);
     pdf.text('DESIGNAÇÕES DE PRIVILÉGIOS', pageW / 2, curY, { align: 'center' });
-    curY += 6.5;
+    curY += 4.6;
     pdf.setTextColor(27, 42, 74);
-    pdf.setFontSize(12.5);
+    pdf.setFontSize(10.8);
     pdf.text(state.periodo || '', pageW / 2, curY, { align: 'center' });
-    curY += 5.5;
+    curY += 2.6;
 
-    // Coleta as duas reuniões ativas
     const meetings = [
       { key: 'fimdesemana', title: document.getElementById('band-fds').textContent.trim(), bandRgb: [215, 230, 244], rowRgb: [238, 244, 250] },
       { key: 'meiodesemana', title: document.getElementById('band-mds').textContent.trim(), bandRgb: [225, 236, 214], rowRgb: [242, 247, 236] }
     ].filter(m => (state.rows[m.key] || []).length > 0);
 
-    const usableX = innerX + 3;
-    const usableW = innerW - 6; // 188mm
-    const bottomLimit = innerY + innerH - 3.5;
-    const totalAvailH = bottomLimit - curY; // ~254mm só para as duas faixas + tabelas!
+    const usableX = innerX + 1.2;
+    const usableW = innerW - 2.4;
+    const bottomLimit = innerY + innerH - 1.2;
+    const totalAvailH = bottomLimit - curY;
 
-    const bandH = 8.5;
-    const headerH = 9.5;
-    const gapBetween = meetings.length > 1 ? 6 : 0;
+    const bandH = 6.5;
+    const headerH = 8.5;
+    const gapBetween = meetings.length > 1 ? 2.8 : 0;
     const totalRows = meetings.reduce((sum, m) => sum + (state.rows[m.key] || []).length, 0);
     const fixedH = meetings.length * (bandH + headerH) + gapBetween;
-    // Altura EXATA de cada linha para que as tabelas preencham 100% da altura da folha A4!
-    const rowH = Math.max(8, (totalAvailH - fixedH) / Math.max(1, totalRows));
+    // Altura exata de cada linha para preencher 100% da folha até a borda inferior
+    const rowH = (totalAvailH - fixedH) / Math.max(1, totalRows);
 
     const headerShadesRgb = [
-      [215, 230, 244], // hdr-blue
-      [225, 236, 214], // hdr-green
-      [255, 255, 255]  // hdr-cream
+      [215, 230, 244],
+      [225, 236, 214],
+      [255, 255, 255]
     ];
 
-    // Função auxiliar para desenhar texto centralizado (1 ou mais linhas) dentro de uma célula
-    function drawCellText(text, x, y, w, h, fontSize, isBold, rgb){
-      pdf.setFont('helvetica', isBold ? 'bold' : 'normal');
-      pdf.setFontSize(fontSize);
+    // Ajusta automaticamente a maior fonte em negrito que cabe dentro da largura e altura da célula
+    function drawCellTextFit(text, x, y, w, h, maxFs, minFs, rgb){
+      const padX = 1.0;
+      const padY = 0.8;
+      const availW = Math.max(2, w - padX * 2);
+      const availH = Math.max(2, h - padY * 2);
+      const rawLines = String(text || '—').split('\n');
+
+      pdf.setFont('helvetica', 'bold');
       pdf.setTextColor(rgb[0], rgb[1], rgb[2]);
-      const lines = pdf.splitTextToSize(String(text || '—'), w - 1.8);
-      const lineH = fontSize * 0.42;
-      const totalTextH = lines.length * lineH;
-      let startY = y + (h - totalTextH) / 2 + fontSize * 0.30;
-      lines.forEach((ln, idx) => {
+
+      let chosenFs = minFs;
+      let chosenLines = rawLines;
+
+      for(let fs = maxFs; fs >= minFs; fs -= 0.3){
+        pdf.setFontSize(fs);
+        let wrappedAll = [];
+        let fitsWidth = true;
+        for(let i = 0; i < rawLines.length; i++){
+          const rl = rawLines[i];
+          const wLines = pdf.splitTextToSize(rl, availW);
+          for(let j = 0; j < wLines.length; j++){
+            if(pdf.getTextWidth(wLines[j]) > availW + 0.15){
+              fitsWidth = false;
+              break;
+            }
+          }
+          if(!fitsWidth) break;
+          wrappedAll = wrappedAll.concat(wLines);
+        }
+        const lineH = fs * 0.41; // altura real da linha em mm
+        const totalTextH = wrappedAll.length * lineH;
+        if(fitsWidth && totalTextH <= availH){
+          chosenFs = fs;
+          chosenLines = wrappedAll;
+          break;
+        }
+      }
+
+      pdf.setFontSize(chosenFs);
+      const lineH = chosenFs * 0.41;
+      const totalTextH = chosenLines.length * lineH;
+      const startY = y + (h - totalTextH) / 2 + chosenFs * 0.30;
+      chosenLines.forEach((ln, idx) => {
         pdf.text(ln, x + w / 2, startY + idx * lineH, { align: 'center' });
       });
     }
@@ -1567,13 +1604,15 @@ async function baixarPDFJuntos(){
     meetings.forEach((m, mIdx) => {
       if (mIdx > 0) curY += gapBetween;
 
-      // Faixa de título da reunião
       pdf.setFillColor(m.bandRgb[0], m.bandRgb[1], m.bandRgb[2]);
       pdf.rect(usableX, curY, usableW, bandH, 'F');
+      pdf.setDrawColor(180, 173, 150);
+      pdf.setLineWidth(0.25);
+      pdf.rect(usableX, curY, usableW, bandH, 'D');
       pdf.setFont('times', 'bold');
-      pdf.setFontSize(11.5);
+      pdf.setFontSize(10.8);
       pdf.setTextColor(15, 29, 56);
-      pdf.text(m.title, pageW / 2, curY + bandH / 2 + 1.5, { align: 'center' });
+      pdf.text(m.title, pageW / 2, curY + bandH / 2 + 1.35, { align: 'center' });
       curY += bandH;
 
       const cols = getActiveCols(m.key);
@@ -1581,15 +1620,13 @@ async function baixarPDFJuntos(){
       const pctWidths = computeColWidths(widthCols);
       const colWidthsMm = pctWidths.map(p => (p / 100) * usableW);
 
-      // Cabeçalho da tabela
       let cx = usableX;
-      pdf.setDrawColor(180, 173, 150);
+      pdf.setDrawColor(165, 158, 138);
       pdf.setLineWidth(0.25);
 
-      // Coluna Data
       pdf.setFillColor(255, 255, 255);
       pdf.rect(cx, curY, colWidthsMm[0], headerH, 'FD');
-      drawCellText('Data', cx, curY, colWidthsMm[0], headerH, 9, true, [15, 29, 56]);
+      drawCellTextFit('Data', cx, curY, colWidthsMm[0], headerH, 10.5, 7.0, [15, 29, 56]);
       cx += colWidthsMm[0];
 
       cols.forEach((c, i) => {
@@ -1600,21 +1637,19 @@ async function baixarPDFJuntos(){
         const shade = headerShadesRgb[i % 3];
         pdf.setFillColor(shade[0], shade[1], shade[2]);
         pdf.rect(cx, curY, colWidthsMm[i + 1], headerH, 'FD');
-        drawCellText(label, cx, curY, colWidthsMm[i + 1], headerH, 8.8, true, [15, 29, 56]);
+        drawCellTextFit(label, cx, curY, colWidthsMm[i + 1], headerH, 10.0, 6.5, [15, 29, 56]);
         cx += colWidthsMm[i + 1];
       });
       curY += headerH;
 
-      // Linhas de dados
       const rows = state.rows[m.key] || [];
       rows.forEach((row, rIdx) => {
         cx = usableX;
         const fillRgb = rIdx % 2 === 1 ? m.rowRgb : [255, 255, 255];
 
-        // Coluna Data
         pdf.setFillColor(fillRgb[0], fillRgb[1], fillRgb[2]);
         pdf.rect(cx, curY, colWidthsMm[0], rowH, 'FD');
-        drawCellText(formatDate(row.date), cx, curY, colWidthsMm[0], rowH, 10, true, [15, 29, 56]);
+        drawCellTextFit(formatDate(row.date), cx, curY, colWidthsMm[0], rowH, 12.2, 8.0, [15, 29, 56]);
         cx += colWidthsMm[0];
 
         cols.forEach((c, i) => {
@@ -1623,10 +1658,11 @@ async function baixarPDFJuntos(){
           pdf.rect(cx, curY, cw, rowH, 'FD');
 
           let cellTxt = '—';
-          let fs = 9.3;
+          let maxFs = 11.8;
+          let minFs = 6.5;
           if (c.type === 'manual') {
             cellTxt = (row.manual && row.manual[c.key]) ? row.manual[c.key] : '—';
-            if (c.key === 'tema' && cellTxt.length > 35) fs = 8.4;
+            if (c.key === 'tema') maxFs = 10.8;
           } else if (c.type === 'group') {
             const parts = c.members.filter(mem => getRoleCfg(m.key, mem.key).active).map(mem => {
               const names = (row.assign[mem.key] || []).map(id => {
@@ -1636,17 +1672,17 @@ async function baixarPDFJuntos(){
               return mem.tag + ': ' + (names.join(' / ') || '—');
             });
             cellTxt = parts.join('\n');
-            fs = 8.2;
+            maxFs = 10.4;
           } else {
             const names = (row.assign[c.key] || []).map(id => {
               const b = state.brothers.find(x => x.id === id);
               return b ? b.nome : '';
             }).filter(Boolean);
             cellTxt = names.join(' / ') || '—';
-            if (cellTxt.length > 22) fs = 8.4;
+            maxFs = 11.8;
           }
 
-          drawCellText(cellTxt, cx, curY, cw, rowH, fs, true, [31, 36, 48]);
+          drawCellTextFit(cellTxt, cx, curY, cw, rowH, maxFs, minFs, [15, 22, 34]);
           cx += cw;
         });
         curY += rowH;
