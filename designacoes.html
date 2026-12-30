@@ -1486,118 +1486,177 @@ async function baixarPDFJuntos(){
   }
   const originalTab = document.querySelector('.tab-btn.active').dataset.tab;
   activateTab('reunioes');
-  setForcingPrint(true);
-  document.body.classList.add('printing');
-
-  const wrapRef = document.querySelector('#panel-reunioes .poster-wrap');
-  const prevMaxW = wrapRef ? wrapRef.style.maxWidth : '';
-  const prevOverflow = document.body.style.overflow;
-
-  // Palco offscreen na proporção exata de A4 retrato (794 x 1123 px)
-  const stage = document.createElement('div');
-  stage.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;background:#ffffff;padding:14px;box-sizing:border-box;overflow:hidden;z-index:-1;';
-  const clone = wrapRef.cloneNode(true);
-  // IMPORTANTE: durante a medição, height:auto para ler a altura REAL do conteúdo!
-  clone.style.cssText = 'max-width:100% !important;width:100% !important;height:auto !important;margin:0 !important;box-sizing:border-box;display:block;';
-  const inner = clone.querySelector('.poster-inner');
-  if(inner){
-    inner.style.cssText = 'padding:12px 10px 14px !important;box-sizing:border-box;display:block;';
-  }
-  stage.appendChild(clone);
-  document.body.appendChild(stage);
 
   try{
-    const targetH = 1123 - 28; // 1095px úteis dentro do palco A4
-    const applyScale = (size, padV) => {
-      clone.style.setProperty('--pdf-font-size', size+'px');
-      const title = clone.querySelector('.poster-title');
-      if(title){ title.style.fontSize = (size * 2.05)+'px'; title.style.margin = '2px 0 2px'; }
-      const per = clone.querySelector('.period-display');
-      if(per){ per.style.fontSize = (size * 1.15)+'px'; per.style.margin = '0 0 4px'; }
-      const div = clone.querySelector('.divider');
-      if(div){ div.style.fontSize = (size * 0.95)+'px'; div.style.margin = '2px 0 8px'; }
-      clone.querySelectorAll('.section-band').forEach((sb, i)=>{
-        sb.style.fontSize = (size * 1.0)+'px';
-        sb.style.padding = (padV * 0.65)+'px 8px';
-        sb.style.margin = (i===0 ? '6px' : (padV * 1.4)+'px') + ' 0 ' + (padV * 0.6)+'px';
-      });
-      clone.querySelectorAll('.static-table').forEach(t=>{ t.style.fontSize = size+'px'; });
-      clone.querySelectorAll('.static-table th').forEach(th=>{
-        th.style.fontSize = (size * 0.85)+'px';
-        th.style.padding = (padV * 0.55)+'px 3px';
-      });
-      clone.querySelectorAll('.static-table td').forEach(td=>{
-        td.style.fontSize = size+'px';
-        td.style.padding = padV+'px 3px';
-        td.style.lineHeight = '1.22';
-      });
-    };
-
-    // 1) Acha a MAIOR fonte que cabe em 1 folha A4 (busca binária precisa)
-    let lo = 9.0, hi = 18.0, bestFs = 11.0;
-    for(let iter=0; iter<16; iter++){
-      const mid = (lo + hi) / 2;
-      applyScale(mid, Math.max(5, mid * 0.55));
-      if(clone.scrollHeight <= targetH){
-        bestFs = mid;
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-
-    // 2) Se ainda sobrar espaço vertical, estica o espaçamento interno (padding) das linhas
-    // até ocupar ~97% da altura inteira da folha A4 com texto grande e bem distribuído
-    let padV = Math.max(5, bestFs * 0.55);
-    applyScale(bestFs, padV);
-    while(clone.scrollHeight < targetH * 0.96 && padV < 38){
-      padV += 0.5;
-      applyScale(bestFs, padV);
-      if(clone.scrollHeight > targetH){
-        padV -= 0.5;
-        applyScale(bestFs, padV);
-        break;
-      }
-    }
-
-    // 3) Trava a moldura externa em 100% da altura da folha A4
-    clone.style.height = targetH + 'px';
-    clone.style.display = 'flex';
-    clone.style.flexDirection = 'column';
-    if(inner){
-      inner.style.flex = '1';
-      inner.style.display = 'flex';
-      inner.style.flexDirection = 'column';
-      inner.style.justifyContent = 'space-between';
-    }
-    await esperarFrame();
-
-    const canvas = await html2canvas(stage, {
-      scale: 2,
-      backgroundColor: '#ffffff',
-      width: 794,
-      height: 1123,
-      windowWidth: 794,
-      windowHeight: 1123
-    });
     const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF('p','mm','a4');
+    const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+    const pageW = 210, pageH = 297;
+    const margin = 6; // 6mm de borda externa
+    const innerX = margin + 2;
+    const innerY = margin + 2;
+    const innerW = pageW - (margin + 2) * 2; // 194mm úteis
+    const innerH = pageH - (margin + 2) * 2; // 281mm úteis
+
+    // Metadados para reimportar o PDF depois no site
     try{
       const dadosPdf = { fimdesemana: buildDesignacoesPayload('fimdesemana'), meiodesemana: buildDesignacoesPayload('meiodesemana') };
       pdf.setProperties({ title:'Designações de Privilégios', keywords:'DESIGNACOES:'+btoa(unescape(encodeURIComponent(JSON.stringify(dadosPdf)))) });
     }catch(e){}
-    // Preenche a folha A4 inteira (210 x 297 mm) com margem mínima de 3mm
-    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 3, 3, 204, 291);
+
+    // Fundo creme suave e molduras azul + dourada ocupando 100% da folha A4
+    pdf.setFillColor(251, 249, 242); // #FBF9F2
+    pdf.rect(margin, margin, pageW - margin*2, pageH - margin*2, 'F');
+    pdf.setDrawColor(27, 42, 74); // #1B2A4A
+    pdf.setLineWidth(0.9);
+    pdf.rect(margin, margin, pageW - margin*2, pageH - margin*2);
+    pdf.setDrawColor(201, 162, 39); // #C9A227
+    pdf.setLineWidth(0.4);
+    pdf.rect(innerX, innerY, innerW, innerH);
+
+    // Cabeçalho principal
+    let curY = innerY + 11;
+    pdf.setTextColor(15, 29, 56);
+    pdf.setFont('times', 'bold');
+    pdf.setFontSize(22);
+    pdf.text('DESIGNAÇÕES DE PRIVILÉGIOS', pageW / 2, curY, { align: 'center' });
+    curY += 6.5;
+    pdf.setTextColor(27, 42, 74);
+    pdf.setFontSize(12.5);
+    pdf.text(state.periodo || '', pageW / 2, curY, { align: 'center' });
+    curY += 5.5;
+
+    // Coleta as duas reuniões ativas
+    const meetings = [
+      { key: 'fimdesemana', title: document.getElementById('band-fds').textContent.trim(), bandRgb: [215, 230, 244], rowRgb: [238, 244, 250] },
+      { key: 'meiodesemana', title: document.getElementById('band-mds').textContent.trim(), bandRgb: [225, 236, 214], rowRgb: [242, 247, 236] }
+    ].filter(m => (state.rows[m.key] || []).length > 0);
+
+    const usableX = innerX + 3;
+    const usableW = innerW - 6; // 188mm
+    const bottomLimit = innerY + innerH - 3.5;
+    const totalAvailH = bottomLimit - curY; // ~254mm só para as duas faixas + tabelas!
+
+    const bandH = 8.5;
+    const headerH = 9.5;
+    const gapBetween = meetings.length > 1 ? 6 : 0;
+    const totalRows = meetings.reduce((sum, m) => sum + (state.rows[m.key] || []).length, 0);
+    const fixedH = meetings.length * (bandH + headerH) + gapBetween;
+    // Altura EXATA de cada linha para que as tabelas preencham 100% da altura da folha A4!
+    const rowH = Math.max(8, (totalAvailH - fixedH) / Math.max(1, totalRows));
+
+    const headerShadesRgb = [
+      [215, 230, 244], // hdr-blue
+      [225, 236, 214], // hdr-green
+      [255, 255, 255]  // hdr-cream
+    ];
+
+    // Função auxiliar para desenhar texto centralizado (1 ou mais linhas) dentro de uma célula
+    function drawCellText(text, x, y, w, h, fontSize, isBold, rgb){
+      pdf.setFont('helvetica', isBold ? 'bold' : 'normal');
+      pdf.setFontSize(fontSize);
+      pdf.setTextColor(rgb[0], rgb[1], rgb[2]);
+      const lines = pdf.splitTextToSize(String(text || '—'), w - 1.8);
+      const lineH = fontSize * 0.42;
+      const totalTextH = lines.length * lineH;
+      let startY = y + (h - totalTextH) / 2 + fontSize * 0.30;
+      lines.forEach((ln, idx) => {
+        pdf.text(ln, x + w / 2, startY + idx * lineH, { align: 'center' });
+      });
+    }
+
+    meetings.forEach((m, mIdx) => {
+      if (mIdx > 0) curY += gapBetween;
+
+      // Faixa de título da reunião
+      pdf.setFillColor(m.bandRgb[0], m.bandRgb[1], m.bandRgb[2]);
+      pdf.rect(usableX, curY, usableW, bandH, 'F');
+      pdf.setFont('times', 'bold');
+      pdf.setFontSize(11.5);
+      pdf.setTextColor(15, 29, 56);
+      pdf.text(m.title, pageW / 2, curY + bandH / 2 + 1.5, { align: 'center' });
+      curY += bandH;
+
+      const cols = getActiveCols(m.key);
+      const widthCols = [{ key: 'data' }, ...cols];
+      const pctWidths = computeColWidths(widthCols);
+      const colWidthsMm = pctWidths.map(p => (p / 100) * usableW);
+
+      // Cabeçalho da tabela
+      let cx = usableX;
+      pdf.setDrawColor(180, 173, 150);
+      pdf.setLineWidth(0.25);
+
+      // Coluna Data
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(cx, curY, colWidthsMm[0], headerH, 'FD');
+      drawCellText('Data', cx, curY, colWidthsMm[0], headerH, 9, true, [15, 29, 56]);
+      cx += colWidthsMm[0];
+
+      cols.forEach((c, i) => {
+        let label = '';
+        if (c.type === 'role') label = getRoleCfg(m.key, c.key).label;
+        else if (c.type === 'manual') label = state.manualConfig[m.key][c.key].label;
+        else label = c.label;
+        const shade = headerShadesRgb[i % 3];
+        pdf.setFillColor(shade[0], shade[1], shade[2]);
+        pdf.rect(cx, curY, colWidthsMm[i + 1], headerH, 'FD');
+        drawCellText(label, cx, curY, colWidthsMm[i + 1], headerH, 8.8, true, [15, 29, 56]);
+        cx += colWidthsMm[i + 1];
+      });
+      curY += headerH;
+
+      // Linhas de dados
+      const rows = state.rows[m.key] || [];
+      rows.forEach((row, rIdx) => {
+        cx = usableX;
+        const fillRgb = rIdx % 2 === 1 ? m.rowRgb : [255, 255, 255];
+
+        // Coluna Data
+        pdf.setFillColor(fillRgb[0], fillRgb[1], fillRgb[2]);
+        pdf.rect(cx, curY, colWidthsMm[0], rowH, 'FD');
+        drawCellText(formatDate(row.date), cx, curY, colWidthsMm[0], rowH, 10, true, [15, 29, 56]);
+        cx += colWidthsMm[0];
+
+        cols.forEach((c, i) => {
+          const cw = colWidthsMm[i + 1];
+          pdf.setFillColor(fillRgb[0], fillRgb[1], fillRgb[2]);
+          pdf.rect(cx, curY, cw, rowH, 'FD');
+
+          let cellTxt = '—';
+          let fs = 9.3;
+          if (c.type === 'manual') {
+            cellTxt = (row.manual && row.manual[c.key]) ? row.manual[c.key] : '—';
+            if (c.key === 'tema' && cellTxt.length > 35) fs = 8.4;
+          } else if (c.type === 'group') {
+            const parts = c.members.filter(mem => getRoleCfg(m.key, mem.key).active).map(mem => {
+              const names = (row.assign[mem.key] || []).map(id => {
+                const b = state.brothers.find(x => x.id === id);
+                return b ? b.nome : '';
+              }).filter(Boolean);
+              return mem.tag + ': ' + (names.join(' / ') || '—');
+            });
+            cellTxt = parts.join('\n');
+            fs = 8.2;
+          } else {
+            const names = (row.assign[c.key] || []).map(id => {
+              const b = state.brothers.find(x => x.id === id);
+              return b ? b.nome : '';
+            }).filter(Boolean);
+            cellTxt = names.join(' / ') || '—';
+            if (cellTxt.length > 22) fs = 8.4;
+          }
+
+          drawCellText(cellTxt, cx, curY, cw, rowH, fs, true, [31, 36, 48]);
+          cx += cw;
+        });
+        curY += rowH;
+      });
+    });
+
     pdf.save('designacoes_completo.pdf');
   }catch(err){
-    alert('Não foi possível gerar o PDF. Tente usar "Imprimir" e escolher "Salvar como PDF" na janela de impressão.');
+    alert('Não foi possível gerar o PDF. Detalhe: ' + err.message);
   }finally{
-    if(stage && stage.parentNode) stage.parentNode.removeChild(stage);
-    if(wrapRef) wrapRef.style.maxWidth = prevMaxW;
-    document.body.style.overflow = prevOverflow;
-    setForcingPrint(false);
-    document.body.classList.remove('printing');
-    document.documentElement.style.setProperty('--pdf-font-size', '14px');
     activateTab(originalTab);
   }
 }
